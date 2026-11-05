@@ -185,3 +185,6 @@ vim.keymap.set('n', '<leader>hB', function() vim.cmd 'Git blame' end, { desc = '
 add 'https://github.com/nvim-neotest/neotest'
 add 'https://github.com/CitizenHarris/neotest-dotnet'
 require('custom.plugins.neotest').setup()
+
+-- Tab management (tabby.nvim + keymaps).
+require 'custom.plugins.tabs'
