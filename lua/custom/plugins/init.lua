@@ -181,6 +181,9 @@ add 'https://github.com/junegunn/fzf.vim'
 add 'https://github.com/junegunn/fzf'
 vim.keymap.set('n', '<leader>hB', function() vim.cmd 'Git blame' end, { desc = 'git [B]lame file (Fugitive)' })
 
+-- PR-style side-by-side diffs and history (diffview.nvim + <leader>g keymaps).
+require 'custom.plugins.diffview'
+
 -- Testing Framework (Neotest).
 add 'https://github.com/nvim-neotest/neotest'
 add 'https://github.com/CitizenHarris/neotest-dotnet'
