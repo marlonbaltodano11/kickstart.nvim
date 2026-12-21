@@ -1,6 +1,8 @@
 -- Adaptadores de CodeCompanion
 -- Separados para fácil mantenimiento y adición de nuevos proveedores
 
+local models = require 'custom.ai-models'
+
 local M = {}
 
 function M.openrouter()
@@ -32,7 +34,7 @@ function M.gemini()
       api_key = os.getenv 'GEMINI_API_KEY',
     },
     schema = {
-      model = { default = 'gemini-3.1-flash-lite-preview' },
+      model = { default = models.gemini_flash_lite },
     },
   })
 end

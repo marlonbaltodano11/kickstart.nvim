@@ -1,22 +1,20 @@
--- Prompt Library de CodeCompanion
--- Recolecta y combina todos los prompts modulares
+-- CodeCompanion prompt library: merges the modular prompt files.
 
 local M = {}
 
-local skill_files = {
-  'custom.plugins.codecompanion.skills.review',
-  'custom.plugins.codecompanion.skills.refactor',
-  'custom.plugins.codecompanion.skills.test',
-  'custom.plugins.codecompanion.skills.architect',
+local prompts_files = {
+  'custom.plugins.codecompanion.prompts.commit',
+  'custom.plugins.codecompanion.prompts.pr',
 }
 
-for _, modpath in ipairs(skill_files) do
+for _, modpath in ipairs(prompts_files) do
   local ok, result = pcall(require, modpath)
-  if ok and result then
-    for name, skill_spec in pairs(result) do
-      skill_spec.opts = vim.tbl_deep_extend('force', skill_spec.opts or {}, { is_slash_cmd = true })
-      M[name] = skill_spec
+  if ok and type(result) == 'table' then
+    for name, prompt_spec in pairs(result) do
+      M[name] = prompt_spec
     end
+  else
+    vim.notify('CodeCompanion prompt not loaded (' .. modpath .. '): ' .. tostring(result), vim.log.levels.WARN)
   end
 end
 

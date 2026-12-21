@@ -15,10 +15,7 @@ function M.compact(chat)
     return
   end
 
-  local ok, compaction = pcall(
-    require,
-    'codecompanion.interactions.chat.context_management.compaction'
-  )
+  local ok, compaction = pcall(require, 'codecompanion.interactions.chat.context_management.compaction')
   if not ok then
     vim.notify('CodeCompanion: [compact] No se pudo cargar el módulo de compactación', vim.log.levels.ERROR)
     return

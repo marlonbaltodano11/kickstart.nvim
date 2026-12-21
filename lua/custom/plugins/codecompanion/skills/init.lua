@@ -1,5 +1,4 @@
--- Skills de CodeCompanion
--- Recolecta y combina todos los skills modulares
+-- CodeCompanion skills: merges the modular skill files.
 
 local M = {}
 
@@ -12,10 +11,12 @@ local skill_files = {
 
 for _, modpath in ipairs(skill_files) do
   local ok, result = pcall(require, modpath)
-  if ok and result then
+  if ok and type(result) == 'table' then
     for name, skill_spec in pairs(result) do
       M[name] = skill_spec
     end
+  else
+    vim.notify('CodeCompanion skill not loaded (' .. modpath .. '): ' .. tostring(result), vim.log.levels.WARN)
   end
 end
 

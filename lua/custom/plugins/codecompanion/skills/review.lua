@@ -2,7 +2,7 @@
 -- Slash command (/review) para realizar code review del código seleccionado o actual
 
 return {
-  ["Code Review"] = {
+  ['Code Review'] = {
     strategy = 'chat',
     description = 'Perform a thorough code review of the selected code',
     opts = {

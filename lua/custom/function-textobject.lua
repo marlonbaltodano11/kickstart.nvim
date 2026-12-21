@@ -1,117 +1,134 @@
--- Treesitter-backed textobjects for C# functions and types.
--- Designed to integrate cleanly with mini.ai (registered in init.lua).
+--- Treesitter around/inside textobjects for methods/functions and types.
+--- Used by mini.ai as `am`/`im` (and `aF`/`iF`) and `ac`/`ic`.
 local M = {}
 
-local METHOD_TYPES = { 'method_declaration', 'constructor_declaration', 'local_function_statement' }
-local TYPE_TYPES = { 'class_declaration', 'interface_declaration', 'record_declaration', 'struct_declaration', 'enum_declaration' }
+local FUNCTION_TYPES = {
+  -- C#
+  method_declaration = true,
+  constructor_declaration = true,
+  destructor_declaration = true,
+  operator_declaration = true,
+  conversion_operator_declaration = true,
+  local_function_statement = true,
+  anonymous_method_expression = true,
+  -- Lua / Python / JS / TS / Go / Rust
+  function_declaration = true,
+  function_definition = true,
+  function_expression = true,
+  arrow_function = true,
+  method_definition = true,
+  generator_function = true,
+  generator_function_declaration = true,
+  function_item = true,
+}
 
----Find the nearest ancestor whose type is one of `types`.
----@param types string[]
----@return TSNode|nil
-local function find_ancestor(types)
-  local node = vim.treesitter.get_node()
-  while node do
-    for _, target in ipairs(types) do
-      if node:type() == target then
-        return node
+local CLASS_TYPES = {
+  class_declaration = true,
+  interface_declaration = true,
+  record_declaration = true,
+  struct_declaration = true,
+  enum_declaration = true,
+  class_specifier = true,
+  class_definition = true,
+}
+
+local BODY_TYPES = {
+  block = true,
+  statement_block = true,
+  compound_statement = true,
+  chunk = true,
+  block_statement = true,
+  declaration_list = true,
+}
+
+local function node_region(node, vis_mode)
+  local start_row, start_col, end_row, end_col = node:range()
+  local region = {
+    from = { line = start_row + 1, col = start_col + 1 },
+    to = { line = end_row + 1, col = end_col },
+    vis_mode = vis_mode,
+  }
+
+  if region.to.col == 0 then
+    region.to.line = region.to.line - 1
+    if region.to.line < region.from.line then region.to.line = region.from.line end
+    region.to.col = math.max(vim.fn.col { region.to.line, '$' }, 1)
+  end
+
+  return region
+end
+
+local function inner_region(body)
+  if body:type() == 'arrow_expression_clause' then
+    local start_row, start_col, end_row, end_col = body:range()
+    -- Skip the `=>` token so yim/vim does not include it.
+    return {
+      from = { line = start_row + 1, col = start_col + 3 },
+      to = { line = end_row + 1, col = end_col },
+      vis_mode = 'v',
+    }
+  end
+
+  local child_count = body:child_count()
+  if child_count >= 2 then
+    local first = body:child(0)
+    local last = body:child(child_count - 1)
+    if first and last and first:type() == '{' and last:type() == '}' then
+      local _, _, brace_end_row, brace_end_col = first:range()
+      local brace_start_row, brace_start_col = last:range()
+      local region = {
+        from = { line = brace_end_row + 1, col = brace_end_col + 1 },
+        to = { line = brace_start_row + 1, col = brace_start_col },
+        vis_mode = 'v',
+      }
+      if region.to.col == 0 then
+        region.to.line = region.to.line - 1
+        region.to.col = math.max(vim.fn.col { region.to.line, '$' }, 1)
       end
+      if region.to.line < region.from.line or (region.to.line == region.from.line and region.to.col < region.from.col) then return node_region(body, 'v') end
+      return region
     end
+  end
+
+  return node_region(body, 'v')
+end
+
+local function covering_node(types)
+  local ok, node = pcall(vim.treesitter.get_node)
+  if not ok or not node then return nil end
+
+  while node do
+    if types[node:type()] then return node end
     node = node:parent()
   end
 end
 
----Convert 0-based end-exclusive tree ranges to mini.ai's 1-based region format.
----@param start_row integer
----@param start_col integer
----@param end_row integer
----@param end_col integer
----@return table
-local function to_region(start_row, start_col, end_row, end_col)
-  local res = {
-    from = { line = start_row + 1, col = start_col + 1 },
-    to = { line = end_row + 1, col = end_col },
-  }
-  -- Adjust for row-exclusive, col-0 convention
-  if res.to.col == 0 and res.to.line > 1 then
-    res.to.line = res.to.line - 1
-    local last_line = vim.fn.getline(res.to.line)
-    res.to.col = #last_line + 1
-  end
-  return res
-end
+local function body_node(outer)
+  local bodies = outer:field 'body'
+  if bodies and bodies[1] then return bodies[1] end
 
----Whole node region in mini.ai's 1-based format.
----@param node TSNode
----@return table
-local function whole_region(node)
-  local start_row, start_col, end_row, end_col = node:range()
-  return to_region(start_row, start_col, end_row, end_col)
-end
-
----Region strictly between open and close nodes.
----@param open_node TSNode
----@param close_node TSNode
----@return table|nil
-local function region_between(open_node, close_node)
-  local _, _, open_end_row, open_end_col = open_node:range()
-  local close_start_row, close_start_col = close_node:range()
-
-  local region = to_region(open_end_row, open_end_col, close_start_row, close_start_col)
-
-  if region.from.line > region.to.line or (region.from.line == region.to.line and region.from.col >= region.to.col) then
-    return nil
-  end
-  return region
-end
-
----Find the inside region of a declaration (supports blocks and expression bodies =>).
----@param decl_node TSNode
----@return table
-local function inside_region(decl_node)
-  for child in decl_node:iter_children() do
-    local ctype = child:type()
-
-    -- Case 1: Standard block { ... }
-    if ctype == 'block' or ctype == 'declaration_list' then
-      local open_node, close_node
-      for inner in child:iter_children() do
-        if inner:type() == '{' then open_node = inner end
-        if inner:type() == '}' then close_node = inner end
-      end
-      if open_node and close_node then
-        local region = region_between(open_node, close_node)
-        if region then return region end
-        return whole_region(child)
-      end
-    end
-
-    -- Case 2: Expression-bodied members (e.g., => _field;)
-    if ctype == 'arrow_expression_clause' then
-      local start_row, start_col, end_row, end_col = child:range()
-      -- Skip the '=>' symbol (usually 2 characters wide)
-      return to_region(start_row, start_col + 2, end_row, end_col)
-    end
+  for child in outer:iter_children() do
+    if BODY_TYPES[child:type()] or child:type() == 'arrow_expression_clause' then return child end
   end
 
-  return whole_region(decl_node)
+  local expressions = outer:field 'expression' or outer:field 'value'
+  if expressions and expressions[1] then return expressions[1] end
+
+  return outer
 end
 
----Shared walker for textobjects.
----@param types string[]
----@return function
 local function make_spec(types)
-  return function(ai_type, _, _)
-    local node = find_ancestor(types)
-    if not node then return {} end
-    if ai_type == 'a' then
-      return { whole_region(node) }
-    end
-    return { inside_region(node) }
+  return function(ai_type)
+    local outer = covering_node(types)
+    if not outer then return nil end
+
+    if ai_type == 'i' then return inner_region(body_node(outer)) end
+
+    return node_region(outer, 'V')
   end
 end
 
--- Exported specifications for mini.ai integration
-M.spec_method = make_spec(METHOD_TYPES)
-M.spec_type = make_spec(TYPE_TYPES)
+M.spec = make_spec(FUNCTION_TYPES)
+M.class_spec = make_spec(CLASS_TYPES)
 
 return M

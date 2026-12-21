@@ -1,88 +1,5 @@
---[[
-
-=====================================================================
-==================== READ THIS BEFORE CONTINUING ====================
-=====================================================================
-========                                    .-----.          ========
-========         .----------------------.   | === |          ========
-========         |.-""""""""""""""""""-.|   |-----|          ========
-========         ||                    ||   | === |          ========
-========         ||   KICKSTART.NVIM   ||   |-----|          ========
-========         ||                    ||   | === |          ========
-========         ||                    ||   |-----|          ========
-========         ||:Tutor              ||   |:::::|          ========
-========         |'-..................-'|   |____o|          ========
-========         `"")----------------(""`   ___________      ========
-========        /::::::::::|  |::::::::::\  \ no mouse \     ========
-========       /:::========|  |==hjkl==:::\  \ required \    ========
-========      '""""""""""""'  '""""""""""""'  '""""""""""'   ========
-========                                                     ========
-=====================================================================
-=====================================================================
-
-What is Kickstart?
-
-  Kickstart.nvim is *not* a distribution.
-
-  Kickstart.nvim is a starting point for your own configuration.
-    The goal is that you can read every line of code, top-to-bottom, understand
-    what your configuration is doing, and modify it to suit your needs.
-
-    Once you've done that, you can start exploring, configuring and tinkering to
-    make Neovim your own! That might mean leaving Kickstart just the way it is for a while
-    or immediately breaking it into modular pieces. It's up to you!
-
-    If you don't know anything about Lua, I recommend taking some time to read through
-    a guide. One possible example which will only take 10-15 minutes:
-      - https://learnxinyminutes.com/docs/lua/
-
-    After understanding a bit more about Lua, you can use `:help lua-guide` as a
-    reference for how Neovim integrates Lua.
-    - :help lua-guide
-    - (or HTML version): https://neovim.io/doc/user/lua-guide.html
-
-Kickstart Guide:
-
-  TODO: The very first thing you should do is to run the command `:Tutor` in Neovim.
-
-    If you don't know what this means, type the following:
-      - <escape key>
-      - :
-      - Tutor
-      - <enter key>
-
-    (If you already know the Neovim basics, you can skip this step.)
-
-  Once you've completed that, you can continue working through **AND READING** the rest
-  of the kickstart init.lua.
-
-  Next, run AND READ `:help`.
-    This will open up a help window with some basic information
-    about reading, navigating and searching the builtin help documentation.
-
-    This should be the first place you go to look when you're stuck or confused
-    with something. It's one of my favorite Neovim features.
-
-    MOST IMPORTANTLY, we provide a keymap "<space>sh" to [s]earch the [h]elp documentation,
-    which is very useful when you're not exactly sure of what you're looking for.
-
-  I have left several `:help X` comments throughout the init.lua
-    These are hints about where to find more information about the relevant settings,
-    plugins or Neovim features used in Kickstart.
-
-   NOTE: Look for lines like this
-
-    Throughout the file. These are for you, the reader, to help you understand what is happening.
-    Feel free to delete them once you know what you're doing, but they should serve as a guide
-    for when you are first encountering a few different constructs in your Neovim config.
-
-If you experience any errors while trying to install kickstart, run `:checkhealth` for more info.
-
-I hope you enjoy your Neovim journey,
-- TJ
-
-P.S. You can delete this when you're done too. It's your config now! :)
---]]
+-- Personal Neovim config derived from kickstart.nvim (see README.md).
+-- `:checkhealth kickstart` verifies the external tools it relies on.
 
 -- ============================================================
 -- SECTION 1: OPTIONS
@@ -118,6 +35,8 @@ do
   -- Don't show the mode, since it's already in the status line
   vim.o.showmode = false
 
+  -- Do not use unnamedplus. It puts deletes/changes on the OS clipboard.
+  -- Explicit yank (`y`/`Y`) is mapped to `+` in lua/config/keymaps.lua.
 
   -- Enable break indent
   vim.o.breakindent = true
@@ -178,7 +97,7 @@ do
 
   -- Clear highlights on search when pressing <Esc> in normal mode
   --  See `:help hlsearch`
-  vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
+  vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>', { desc = 'Clear search highlight' })
 
   -- Diagnostic Config & Keymaps
   --  See `:help vim.diagnostic.Opts`
@@ -243,7 +162,6 @@ do
   -- [[ Basic Autocommands ]]
   --  See `:help lua-guide-autocommands`
 
-
   -- Highlight when yanking (copying) text
   --  Try it with `yap` in normal mode
   --  See `:help vim.hl.on_yank()`
@@ -256,10 +174,14 @@ do
   vim.api.nvim_create_autocmd('VimLeavePre', {
     group = vim.api.nvim_create_augroup('config-shutdown-processes', { clear = true }),
     callback = function()
-      -- 1. Stop Neotest
+      -- 1. Stop Neotest. `run.stop()` without arguments targets the test under
+      -- the cursor (and warns "No tests found"); the last run is what may still
+      -- be running. Passing its adapter makes the stop a silent no-op when idle.
       if package.loaded.neotest then
-        pcall(require('neotest').run.stop)
-        pcall(require('neotest').summary.close)
+        local neotest = require 'neotest'
+        local position_id, run_args = neotest.run.get_last_run()
+        if position_id then pcall(neotest.run.stop, { position_id, adapter = run_args and run_args.adapter }) end
+        pcall(neotest.summary.close)
       end
 
       -- 2. Force Kill LSP clients
@@ -268,9 +190,7 @@ do
       end
 
       -- 3. Stop DAP session
-      if package.loaded.dap then
-        pcall(require('dap').terminate)
-      end
+      if package.loaded.dap then pcall(require('dap').terminate) end
 
       -- 4. Stop subprocess/jobs in a safe and direct way
       for _, info in ipairs(vim.api.nvim_list_chans()) do
@@ -281,7 +201,6 @@ do
       end
     end,
   })
-
 end
 
 -- ============================================================
@@ -326,6 +245,7 @@ do
   --
   -- See `:help vim.pack-events`
   vim.api.nvim_create_autocmd('PackChanged', {
+    group = vim.api.nvim_create_augroup('kickstart-pack-build', { clear = true }),
     callback = function(ev)
       local name = ev.data.spec.name
       local kind = ev.data.kind
@@ -382,8 +302,7 @@ do
   -- See `:help gitsigns` to understand what each configuration key does.
   -- Adds git related signs to the gutter, as well as utilities for managing changes
   vim.pack.add { gh 'lewis6991/gitsigns.nvim' }
-  local gitsigns = require 'gitsigns'
-  gitsigns.setup {
+  require('gitsigns').setup {
     signs = {
       add = { text = '+' }, ---@diagnostic disable-line: missing-fields
       change = { text = '~' }, ---@diagnostic disable-line: missing-fields
@@ -391,46 +310,6 @@ do
       topdelete = { text = '‾' }, ---@diagnostic disable-line: missing-fields
       changedelete = { text = '~' }, ---@diagnostic disable-line: missing-fields
     },
-    -- gitsigns.nvim's recommended keymaps:
-    on_attach = function(bufnr)
-      -- Navigation
-      vim.keymap.set('n', ']c', function()
-        if vim.wo.diff then
-          vim.cmd.normal { ']c', bang = true }
-        else
-          gitsigns.nav_hunk 'next'
-        end
-      end, { desc = 'Jump to next git [c]hange', buf = bufnr })
-
-      vim.keymap.set('n', '[c', function()
-        if vim.wo.diff then
-          vim.cmd.normal { '[c', bang = true }
-        else
-          gitsigns.nav_hunk 'prev'
-        end
-      end, { desc = 'Jump to previous git [c]hange', buf = bufnr })
-
-      -- Visual mode actions
-      vim.keymap.set('v', '<leader>hs', function() gitsigns.stage_hunk { vim.fn.line '.', vim.fn.line 'v' } end, { desc = 'git [s]tage hunk', buf = bufnr })
-      vim.keymap.set('v', '<leader>hr', function() gitsigns.reset_hunk { vim.fn.line '.', vim.fn.line 'v' } end, { desc = 'git [r]eset hunk', buf = bufnr })
-      -- Normal mode actions
-      vim.keymap.set('n', '<leader>hs', gitsigns.stage_hunk, { desc = 'git [s]tage hunk', buf = bufnr })
-      vim.keymap.set('n', '<leader>hr', gitsigns.reset_hunk, { desc = 'git [r]eset hunk', buf = bufnr })
-      vim.keymap.set('n', '<leader>hS', gitsigns.stage_buffer, { desc = 'git [S]tage buffer', buf = bufnr })
-      vim.keymap.set('n', '<leader>hR', gitsigns.reset_buffer, { desc = 'git [R]eset buffer', buf = bufnr })
-      vim.keymap.set('n', '<leader>hp', gitsigns.preview_hunk, { desc = 'git [p]review hunk', buf = bufnr })
-      vim.keymap.set('n', '<leader>hi', gitsigns.preview_hunk_inline, { desc = 'git preview hunk [i]nline', buf = bufnr })
-      vim.keymap.set('n', '<leader>hb', function() gitsigns.blame_line { full = true } end, { desc = 'git [b]lame line', buf = bufnr })
-      vim.keymap.set('n', '<leader>hd', gitsigns.diffthis, { desc = 'git [d]iff against index', buf = bufnr })
-      vim.keymap.set('n', '<leader>hD', function() gitsigns.diffthis '~' end, { desc = 'git [D]iff against last commit', buf = bufnr })
-      vim.keymap.set('n', '<leader>hQ', function() gitsigns.setqflist 'all' end, { desc = 'git hunk [Q]uickfix list (all files in repo)', buf = bufnr })
-      vim.keymap.set('n', '<leader>hq', gitsigns.setqflist, { desc = 'git hunk [q]uickfix list (all changes in this file)', buf = bufnr })
-      -- Toggles
-      vim.keymap.set('n', '<leader>htb', gitsigns.toggle_current_line_blame, { desc = '[T]oggle git show [b]lame line', buf = bufnr })
-      vim.keymap.set('n', '<leader>htw', gitsigns.toggle_word_diff, { desc = '[T]oggle git intra-line [w]ord diff', buf = bufnr })
-      -- Text object
-      vim.keymap.set({ 'o', 'x' }, 'ih', gitsigns.select_hunk, { desc = 'text object [i]nside [h]unk', buf = bufnr })
-    end,
   }
 
   -- Useful plugin to show you pending keybinds.
@@ -441,9 +320,17 @@ do
     icons = { mappings = vim.g.have_nerd_font },
     -- Document existing key chains
     spec = {
+      { '<leader>a', group = '[A]I', mode = { 'n', 'v' } },
+      { '<leader><tab>', group = '[Tab] pages' },
+      { '<leader>y', group = '[Y]ank' },
       { '<leader>s', group = '[S]earch', mode = { 'n', 'v' } },
-      { '<leader>t', group = '[T]oggle' },
+      { '<leader>t', group = '[T]est/[T]oggle' },
+      { '<leader>d', group = '[D]ebug' },
+      { '<leader>c', group = '[C]sharp / Dotnet' },
       { '<leader>h', group = 'Git [H]unk', mode = { 'n', 'v' } }, -- Enable gitsigns recommended keymaps first
+      { '<leader>g', group = '[G]it', mode = { 'n', 'v' } },
+      { '<leader>v', group = '[V]isits' },
+      { '<leader>x', group = 'Trouble' },
       { 'gr', group = 'LSP Actions', mode = { 'n' } },
     },
   }
@@ -478,7 +365,6 @@ do
     { src = gh 'nvim-treesitter/nvim-treesitter-textobjects', version = 'main' },
   }
 
-
   -- If a nerd font is available, load the icons module for pretty icons in various plugins.
   if vim.g.have_nerd_font then
     require('mini.icons').setup()
@@ -486,28 +372,34 @@ do
     MiniIcons.mock_nvim_web_devicons()
   end
 
-  require('mini.files').setup {}
-  local minifiles = require 'mini.files'
-  vim.keymap.set('n', '<leader>e', function()
-    local bufname = vim.api.nvim_buf_get_name(0)
-    if bufname:find '^%w+://' then bufname = nil end
-    if minifiles.close() == nil then minifiles.open(bufname, true) end
-  end, { desc = 'Toggle mini.files' })
-
-
-  -- Persistent file bookmarks using mini.visits. The `core` label is the
-  -- project-specific collection exposed through <leader>v* and [v/]v.
-  require('mini.visits').setup {
-    list = { filter = nil, sort = nil },
-    silent = true,
+  -- Better Around/Inside textobjects
+  --
+  -- Examples:
+  --  - va)  - [V]isually select [A]round [)]paren
+  --  - yiiq - [Y]ank [I]nside [I]+1 [Q]uote
+  --  - ci'  - [C]hange [I]nside [']quote
+  require('mini.ai').setup {
+    -- NOTE: Avoid conflicts with the built-in incremental selection mappings on Neovim>=0.12 (see `:help treesitter-incremental-selection`)
+    mappings = {
+      around_next = 'aa',
+      inside_next = 'ii',
+    },
+    custom_textobjects = {
+      -- Keep `f` as function *call*. `m`/`F` are the method/function *definition*.
+      -- Walker (not TS queries): C# inner/around body is reliable this way.
+      m = require('custom.function-textobject').spec,
+      F = require('custom.function-textobject').spec,
+      c = require('custom.function-textobject').class_spec,
+      -- Extras from nvim-treesitter-textobjects queries (`a,` `i,` `ao` `a/` `al`).
+      [','] = require('mini.ai').gen_spec.treesitter { a = '@parameter.outer', i = '@parameter.inner' },
+      o = require('mini.ai').gen_spec.treesitter { a = '@block.outer', i = '@block.inner' },
+      ['/'] = require('mini.ai').gen_spec.treesitter { a = '@comment.outer', i = '@comment.inner' },
+      l = require('mini.ai').gen_spec.treesitter { a = '@loop.outer', i = '@loop.inner' },
+    },
+    n_lines = 500,
   }
-  vim.keymap.set('n', '<leader>vv', function() MiniVisits.add_label('core') end, { desc = 'Add current file to Core' })
-  vim.keymap.set('n', '<leader>vV', function() MiniVisits.remove_label('core') end, { desc = 'Remove current file from Core' })
-  vim.keymap.set('n', '<leader>vc', function() MiniVisits.select_path(nil, { filter = 'core' }) end, { desc = 'Choose a Core file' })
-  vim.keymap.set('n', '<leader>vr', function() MiniVisits.select_path(nil, { sort = MiniVisits.gen_sort.default { recency_weight = 1 } }) end, { desc = 'Recent files in cwd' })
-  vim.keymap.set('n', ']v', function() MiniVisits.iterate_paths('forward', vim.fn.getcwd(), { filter = 'core' }) end, { desc = 'Next Core file' })
-  vim.keymap.set('n', '[v', function() MiniVisits.iterate_paths('backward', vim.fn.getcwd(), { filter = 'core' }) end, { desc = 'Previous Core file' })
 
+  require 'custom.treesitter-textobjects'
 
   -- Add/delete/replace surroundings (brackets, quotes, etc.)
   --
@@ -516,28 +408,20 @@ do
   -- - sr)'  - [S]urround [R]eplace [)] [']
   require('mini.surround').setup()
 
+  require('mini.files').setup {
+    windows = { preview = true },
+  }
+
+  require('mini.visits').setup {
+    silent = true,
+  }
+
   -- Simple and easy statusline.
   --  You could remove this setup call if you don't like it,
   --  and try some other statusline plugin
   local statusline = require 'mini.statusline'
   -- Set `use_icons` to true if you have a Nerd Font
   statusline.setup { use_icons = vim.g.have_nerd_font }
-
-  -- Basic mini.ai setup with C# walker textobjects (m/F/c), built-in ones
-  -- and a custom separator walker for `.`/`/`/`o`/`l` (`./o///l`).
-  local mini_ai = require 'mini.ai'
-  local csharp_textobjects = require 'custom.function-textobject'
-  mini_ai.setup {
-    custom_textobjects = {
-      m = csharp_textobjects.spec_method,
-      F = csharp_textobjects.spec_type,
-      c = csharp_textobjects.spec_type,
-      o = mini_ai.gen_spec.treesitter { a = '@block.outer', i = '@block.inner' },
-      l = mini_ai.gen_spec.treesitter { a = '@loop.outer', i = '@loop.inner' },
-      ['/'] = mini_ai.gen_spec.treesitter { a = '@comment.outer', i = '@comment.inner' },
-      ['.'] = mini_ai.gen_spec.treesitter { a = '@class.outer', i = '@class.inner' },
-    },
-  }
 
   -- You can configure sections in the statusline by overriding their
   -- default behavior. For example, here we set the section for
@@ -582,7 +466,7 @@ do
   local telescope_plugins = {
     gh 'nvim-lua/plenary.nvim',
     gh 'nvim-telescope/telescope.nvim',
-    gh 'nvim-telescope/telescope-ui-select.nvim',
+    { src = gh 'nvim-telescope/telescope-live-grep-args.nvim', version = vim.version.range '1.*' },
   }
   if vim.fn.executable 'make' == 1 then table.insert(telescope_plugins, gh 'nvim-telescope/telescope-fzf-native.nvim') end
 
@@ -594,30 +478,28 @@ do
     -- You can put your default mappings / updates / etc. in here
     --  All the info you're looking for is in `:help telescope.setup()`
     --
-    -- defaults = {
-    --   mappings = {
-    --     i = { ['<c-enter>'] = 'to_fuzzy_refine' },
-    --   },
-    -- },
-    -- pickers = {}
-    extensions = {
-      ['ui-select'] = { require('telescope.themes').get_dropdown() },
+    defaults = {
+      mappings = {
+        i = { ['<A-r>'] = 'to_fuzzy_refine' },
+      },
     },
+    -- pickers = {}
+    -- vim.ui.select/input are owned by dressing.nvim (lua/custom/plugins/init.lua).
   }
 
   -- Enable Telescope extensions if they are installed
   pcall(require('telescope').load_extension, 'fzf')
-  pcall(require('telescope').load_extension, 'ui-select')
+  pcall(require('telescope').load_extension, 'live_grep_args')
 
   -- See `:help telescope.builtin`
   local builtin = require 'telescope.builtin'
   vim.keymap.set('n', '<leader>sh', builtin.help_tags, { desc = '[S]earch [H]elp' })
   vim.keymap.set('n', '<leader>sk', builtin.keymaps, { desc = '[S]earch [K]eymaps' })
   vim.keymap.set('n', '<leader>sf', builtin.find_files, { desc = '[S]earch [F]iles' })
-  vim.keymap.set('n', '<leader>sF', function() builtin.find_files({ hidden = true, no_ignore = true }) end, { desc = '[S]earch All [F]iles' })
   vim.keymap.set('n', '<leader>ss', builtin.builtin, { desc = '[S]earch [S]elect Telescope' })
   vim.keymap.set({ 'n', 'v' }, '<leader>sw', builtin.grep_string, { desc = '[S]earch current [W]ord' })
   vim.keymap.set('n', '<leader>sg', builtin.live_grep, { desc = '[S]earch by [G]rep' })
+  vim.keymap.set('n', '<leader>sG', require('telescope').extensions.live_grep_args.live_grep_args, { desc = '[S]earch by [G]rep (Args)' })
   vim.keymap.set('n', '<leader>sd', builtin.diagnostics, { desc = '[S]earch [D]iagnostics' })
   vim.keymap.set('n', '<leader>sr', builtin.resume, { desc = '[S]earch [R]esume' })
   vim.keymap.set('n', '<leader>s.', builtin.oldfiles, { desc = '[S]earch Recent Files ("." for repeat)' })
@@ -641,6 +523,9 @@ do
       -- Jump to the definition of the word under your cursor.
       -- This is where a variable was first declared, or where a function is defined, etc.
       -- To jump back, press <C-t>.
+      -- gd is the VS/VS Code muscle memory. Kickstart uses grd so `gr` stays a prefix
+      -- (gra/grr/grn). Both call the same picker. Do not map `gr` itself.
+      vim.keymap.set('n', 'gd', builtin.lsp_definitions, { buffer = buf, desc = '[G]oto [D]efinition' })
       vim.keymap.set('n', 'grd', builtin.lsp_definitions, { buffer = buf, desc = '[G]oto [D]efinition' })
 
       -- Fuzzy find all the symbols in your current document.
@@ -737,8 +622,9 @@ do
         vim.keymap.set(mode, keys, func, { buffer = event.buf, desc = 'LSP: ' .. desc })
       end
 
-      -- map('gd', function() require('telescope.builtin').lsp_definitions() end, '[G]oto [D]efinition')
-      map('grd', function() require('telescope.builtin').lsp_definitions() end, '[G]oto [D]efinition')
+      -- Rename the variable under your cursor.
+      --  Most Language Servers support renaming across files, etc.
+      map('grn', vim.lsp.buf.rename, '[R]e[n]ame')
 
       -- Execute a code action, usually your cursor needs to be on top of an error
       -- or a suggestion from your LSP for this to activate.
@@ -754,7 +640,6 @@ do
       --
       -- When you move your cursor, the highlights will be cleared (the second autocommand).
       local client = vim.lsp.get_client_by_id(event.data.client_id)
-      if client then client.config.exit_timeout = 500 end
       if client and client:supports_method('textDocument/documentHighlight', event.buf) then
         local highlight_augroup = vim.api.nvim_create_augroup('kickstart-lsp-highlight', { clear = false })
         vim.api.nvim_create_autocmd({ 'CursorHold', 'CursorHoldI' }, {
@@ -796,15 +681,34 @@ do
     -- clangd = {},
     -- gopls = {},
     -- pyright = {},
-    -- tsc = {},
-    --
-    -- Some languages (like rust) have entire language plugins that can be useful:
-    --    https://github.com/mrcjkb/rustaceanvim
-    --
-    -- But for many setups, the LSP (`rust_analyzer`) will work just fine
+    basedpyright = {
+      settings = {
+        basedpyright = {
+          -- Deja que Ruff maneje los imports y el estilo
+          disableOrganizeImports = true,
+          analysis = {
+            -- 'basic', 'standard', 'strict' o 'recommended' (recommended suele ser muy ruidoso)
+            typeCheckingMode = 'standard',
+            autoSearchPaths = true,
+            useLibraryCodeForTypes = true,
+          },
+        },
+      },
+    },
+    ruff = {
+      on_attach = function(client, _)
+        -- Evita popups duplicados de documentación; deja que basedpyright maneje hover
+        client.server_capabilities.hoverProvider = false
+      end,
+    },
     -- rust_analyzer = {},
-
-    stylua = {}, -- Used to format Lua code
+    --
+    -- Some languages (like typescript) have entire language plugins that can be useful:
+    --    https://github.com/pmizio/typescript-tools.nvim
+    --
+    -- But for many setups, the LSP (`ts_ls`) will work just fine
+    -- ts_ls = {},
+    vtsls = {},
 
     -- Special Lua Config, as recommended by neovim help docs
     lua_ls = {
@@ -824,11 +728,13 @@ do
           },
           workspace = {
             checkThirdParty = false,
-            -- NOTE: this is a lot slower and will cause issues when working on your own configuration.
-            --  See https://github.com/neovim/nvim-lspconfig/issues/3189
+            -- Kickstart's full runtime_file() library is too heavy here: this config
+            -- IS the nvim config, and lua_ls then indexes every plugin. On Windows
+            -- that also makes :qa wait forever for lua_ls to shut down.
+            -- See https://github.com/neovim/nvim-lspconfig/issues/3189
             library = {
               vim.env.VIMRUNTIME,
-              vim.fn.stdpath('data') .. '/site/pack/core/opt/luv/library',
+              '${3rd}/luv/library',
             },
           },
         })
@@ -866,12 +772,14 @@ do
   -- You can press `g?` for help in this menu.
   local ensure_installed = vim.tbl_keys(servers or {})
   vim.list_extend(ensure_installed, {
-    -- You can add other tools here that you want Mason to install
-    'markdownlint', -- Linter de markdown (nvim-lint lo requiere en lint.lua)
+    'stylua', -- Lua formatter (conform)
+    'prettier', -- JS/TS/JSON/YAML/Markdown formatter (conform)
+    'markdownlint-cli2', -- Markdown lint and fix (nvim-lint + conform)
   })
 
   require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
+  -- Read once when each client is created, so it must be set before `enable`.
   vim.lsp.config('*', { exit_timeout = 500 })
 
   for name, server in pairs(servers) do
@@ -887,35 +795,94 @@ end
 do
   -- [[ Formatting ]]
   vim.pack.add { gh 'stevearc/conform.nvim' }
+
+  local mason_bin = vim.fs.joinpath(vim.fn.stdpath 'data', 'mason', 'bin')
+  local function resolve_formatter_cmd(name)
+    local suffixes = vim.fn.has 'win32' == 1 and { '.cmd', '.CMD', '.exe', '' } or { '', '.exe' }
+    for _, suffix in ipairs(suffixes) do
+      local path = mason_bin .. '/' .. name .. suffix
+      if vim.fn.executable(path) == 1 then return path end
+    end
+    local from_path = vim.fn.exepath(name)
+    if from_path ~= '' then return from_path end
+    return name
+  end
+
+  -- prettier before prettierd: daemon can hang on first launch; prettier is reliable.
+  local prettier = { 'prettier', 'prettierd', stop_after_first = true }
+
   require('conform').setup {
-    notify_on_error = false,
-    format_on_save = function(bufnr)
-      -- You can specify filetypes to autoformat on save here:
-      local enabled_filetypes = {
-        -- lua = true,
-        -- python = true,
-      }
-      if enabled_filetypes[vim.bo[bufnr].filetype] then
-        return { timeout_ms = 500 }
-      else
-        return nil
-      end
-    end,
+    notify_on_error = true,
+    notify_no_formatters = true,
     default_format_opts = {
       lsp_format = 'fallback', -- Use external formatters if configured below, otherwise use LSP formatting. Set to `false` to disable LSP formatting entirely.
     },
-    -- You can also specify external formatters in here.
     formatters_by_ft = {
-      -- rust = { 'rustfmt' },
-      -- Conform can also run multiple formatters sequentially
-      -- python = { "isort", "black" },
-      --
-      -- You can use 'stop_after_first' to run the first available formatter from the list
-      -- javascript = { "prettierd", "prettier", stop_after_first = true },
+      lua = { 'stylua' },
+      -- C#: no entry here; Roslyn (easy-dotnet) via lsp_format fallback.
+      javascript = prettier,
+      javascriptreact = prettier,
+      typescript = prettier,
+      typescriptreact = prettier,
+      json = prettier,
+      jsonc = prettier,
+      json5 = prettier,
+      json5c = prettier,
+      yaml = prettier,
+      -- Prettier lays out the file, then markdownlint --fix repairs the rest.
+      markdown = { 'prettier', 'markdownlint-cli2' },
+      html = prettier,
+      css = prettier,
+      scss = prettier,
+      sql = { 'sql_formatter' },
+      python = { 'ruff_fix', 'ruff_format', 'ruff_organize_imports' },
+    },
+    formatters = {
+      stylua = {
+        command = resolve_formatter_cmd 'stylua',
+        -- A project's stylua.toml must win: CLI flags override the config file.
+        prepend_args = function(_, ctx)
+          local config = vim.fs.find({ '.stylua.toml', 'stylua.toml' }, { path = ctx.dirname, upward = true, limit = 1 })
+          if config[1] then return {} end
+          return { '--indent-width', '4' }
+        end,
+      },
+      -- Mason on Windows: conform's node_modules lookup often misses; use mason/bin.
+      prettierd = {
+        command = resolve_formatter_cmd 'prettierd',
+      },
+      ['markdownlint-cli2'] = {
+        command = resolve_formatter_cmd 'markdownlint-cli2',
+        prepend_args = function(_, ctx) return { '--config', require('custom.markdownlint').config_for(ctx.dirname) } end,
+      },
+      prettier = {
+        command = resolve_formatter_cmd 'prettier',
+        options = {
+          ft_parsers = {
+            json = 'json',
+            jsonc = 'json',
+            json5 = 'json5',
+            json5c = 'json5',
+          },
+        },
+      },
     },
   }
 
-  vim.keymap.set({ 'n', 'v' }, '<leader>f', function() require('conform').format { async = true } end, { desc = '[F]ormat buffer' })
+  vim.keymap.set({ 'n', 'v' }, '<leader>f', function()
+    require('conform').format({
+      async = false,
+      timeout_ms = 15000,
+      undojoin = true,
+      lsp_format = 'fallback',
+    }, function(err, did_edit)
+      if err then
+        vim.notify('Format: ' .. tostring(err), vim.log.levels.ERROR)
+      elseif not did_edit then
+        vim.notify('Format: no changes (already formatted?)', vim.log.levels.INFO)
+      end
+    end)
+  end, { desc = '[F]ormat buffer' })
 end
 
 -- ============================================================
@@ -1021,25 +988,28 @@ do
   ---@param buf integer
   ---@param language string
   local function treesitter_try_attach(buf, language)
+    -- Load the parser now so Neotest string-parsing can see it. Do not start
+    -- highlighting/folds here: that parses the whole buffer and freezes FileType
+    -- when Roslyn also didOpen (typical after CodeCompanion loads the solution).
     if not vim.treesitter.language.add(language) then return end
+
     vim.schedule(function()
-      if vim.api.nvim_buf_is_valid(buf) then vim.treesitter.start(buf, language) end
+      if not vim.api.nvim_buf_is_valid(buf) then return end
+      vim.treesitter.start(buf, language)
+
+      -- C# indent/folds: easy-dotnet/Roslyn own those. treesitter.foldexpr on a
+      -- large command handler blocks the UI; foldlevel is already 99.
+      if language == 'c_sharp' then return end
+
+      local ok, indent_query = pcall(vim.treesitter.query.get, language, 'indents')
+      if ok and indent_query then vim.bo[buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
     end)
-
-    -- Enable treesitter based folds
-    -- For more info on folds see `:help folds`
-    -- vim.wo.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
-    -- vim.wo.foldmethod = 'expr'
-
-    -- Check if treesitter indentation is available for this language, and if so enable it
-    -- in case there is no indent query, the indentexpr will fallback to the vim's built in one
-
-    local has_indent_query = vim.treesitter.query.get(language, 'indents') ~= nil
-    if has_indent_query then vim.bo[buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()" end
   end
 
   local available_parsers = require('nvim-treesitter').get_available()
+
   vim.api.nvim_create_autocmd('FileType', {
+    group = vim.api.nvim_create_augroup('kickstart-treesitter-attach', { clear = true }),
     callback = function(args)
       local buf, filetype = args.buf, args.match
 
@@ -1075,24 +1045,16 @@ do
   --
   --  Here are some example plugins that I've included in the Kickstart repository.
   --  Uncomment any of the lines below to enable them (you will need to restart nvim).
-  --
-  -- require 'kickstart.plugins.debug'
+  --  DAP lives in lua/custom/plugins/init.lua (netcoredbg + easy-dotnet).
   require 'kickstart.plugins.indent_line'
   require 'kickstart.plugins.lint'
   require 'kickstart.plugins.autopairs'
   require 'kickstart.plugins.neo-tree'
   require 'kickstart.plugins.gitsigns' -- adds gitsigns recommended keymaps
 
-  -- NOTE: You can add your own plugins, configuration, etc. in `lua/custom/plugins/*.lua`.
+  -- NOTE: You can add your own plugins, configuration, etc from `lua/custom/plugins/*.lua`
   --
-  -- For independent modules, uncomment the convenience loader:
-  -- require 'custom.plugins'
-  --
-  -- `custom.plugins` automatically loads files from that directory, but their
-  -- order is unspecified. If plugins depend on each other, keep them in the same
-  -- file and put their `vim.pack.add()` and `setup()` calls in the required order.
-  --
-  -- If separate modules need a specific order, require them explicitly instead:
+  --  Uncomment the following line and add your plugins to `lua/custom/plugins/*.lua` to get going.
   require 'custom.plugins'
 end
 

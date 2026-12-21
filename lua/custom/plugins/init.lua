@@ -1,37 +1,45 @@
 -- Personal plugins configured for Kickstart's vim.pack workflow.
 
-local function add(url)
-  vim.pack.add { url }
-end
+local function add(url) vim.pack.add { url } end
 
 -- CodeCompanion and its integrations.
 add 'https://github.com/olimorris/codecompanion.nvim'
 add 'https://github.com/ravitemer/codecompanion-history.nvim'
+-- Owns vim.ui.select and vim.ui.input (telescope-ui-select is not installed).
 add 'https://github.com/stevearc/dressing.nvim'
 
-require('codecompanion').setup {
-  adapters = {
-    http = require('custom.plugins.codecompanion.adapters'),
-    acp = require('custom.plugins.codecompanion.acp'),
-  },
-  interactions = require('custom.plugins.codecompanion.interactions'),
-  rules = require('custom.plugins.codecompanion.rules'),
-  prompt_library = vim.tbl_deep_extend(
-    'force',
-    require('custom.plugins.codecompanion.prompts'),
-    require('custom.plugins.codecompanion.skills')
-  ),
-  extensions = require('custom.plugins.codecompanion.extensions'),
-}
+local function setup_codecompanion()
+  require('codecompanion').setup {
+    adapters = {
+      http = require 'custom.plugins.codecompanion.adapters',
+      acp = require 'custom.plugins.codecompanion.acp',
+    },
+    interactions = require 'custom.plugins.codecompanion.interactions',
+    rules = require 'custom.plugins.codecompanion.rules',
+    -- Skills are prompt_library entries with is_slash_cmd. The slash_commands
+    -- key is a different API and never registered /review, /refactor, etc.
+    prompt_library = vim.tbl_deep_extend('force', require 'custom.plugins.codecompanion.prompts', require 'custom.plugins.codecompanion.skills'),
+    extensions = require 'custom.plugins.codecompanion.extensions',
+  }
+end
 
-local codecompanion_keys = require('custom.plugins.codecompanion.keymaps')
+-- Setup costs ~140 ms (mostly the `code_review` interaction); running it after
+-- VimEnter keeps it off the startup path. The keymaps below only call into
+-- CodeCompanion when pressed.
+if vim.v.vim_did_enter == 1 then
+  setup_codecompanion()
+else
+  vim.api.nvim_create_autocmd('VimEnter', {
+    group = vim.api.nvim_create_augroup('custom-codecompanion-setup', { clear = true }),
+    once = true,
+    callback = function() vim.schedule(setup_codecompanion) end,
+  })
+end
+
+local codecompanion_keys = require 'custom.plugins.codecompanion.keymaps'
 for _, mapping in ipairs(codecompanion_keys) do
   vim.keymap.set(mapping.mode or 'n', mapping[1], mapping[2], { desc = mapping.desc })
 end
-
--- AI code completion (ghost text) with minuet.
-add 'https://github.com/milanglacier/minuet-ai.nvim'
-require('custom.plugins.minuet').setup()
 
 -- Code outline.
 add 'https://github.com/stevearc/aerial.nvim'
@@ -54,140 +62,195 @@ require('render-markdown').setup {}
 
 -- Git conflict helpers.
 add 'https://github.com/akinsho/git-conflict.nvim'
-local git_conflict = require('git-conflict')
-git_conflict.setup {
+require('git-conflict').setup {
+  -- The plugin's generated Ex commands contain <Plug>(...), which Neovim
+  -- tries to execute as an editor command and reports E492.
   default_commands = false,
   default_mappings = false,
   disable_diagnostics = false,
 }
 
-local conflict_mappings = {
-  { { 'n', 'v' }, '<leader>ho', function() git_conflict.choose('ours') end, 'Keep ours' },
-  { { 'n', 'v' }, '<leader>ht', function() git_conflict.choose('theirs') end, 'Keep theirs' },
-  { { 'n', 'v' }, '<leader>h2', function() git_conflict.choose('both') end, 'Keep both' },
-  { { 'n', 'v' }, '<leader>h0', function() git_conflict.choose('none') end, 'Keep neither' },
-  { 'n', ']x', function() git_conflict.find_next('ours') end, 'Next conflict' },
-  { 'n', '[x', function() git_conflict.find_prev('ours') end, 'Previous conflict' },
-}
+local git_conflict_group = vim.api.nvim_create_augroup('kickstart-git-conflict-maps', { clear = true })
+local git_conflict_maps = { '<leader>ho', '<leader>ht', '<leader>h2', '<leader>h0', ']x', '[x' }
 
-local function set_conflict_mappings(bufnr)
-  for _, mapping in ipairs(conflict_mappings) do
-    vim.keymap.set(mapping[1], mapping[2], mapping[3], {
-      buffer = bufnr,
-      silent = true,
-      desc = 'Git Conflict: ' .. mapping[4],
-    })
-  end
-end
-
-local function clear_conflict_mappings(bufnr)
-  for _, mapping in ipairs(conflict_mappings) do
-    for _, mode in ipairs(type(mapping[1]) == 'table' and mapping[1] or { mapping[1] }) do
-      pcall(vim.keymap.del, mode, mapping[2], { buffer = bufnr })
-    end
-  end
-end
-
-local conflict_group = vim.api.nvim_create_augroup('CustomGitConflictMappings', { clear = true })
 vim.api.nvim_create_autocmd('User', {
-  group = conflict_group,
+  group = git_conflict_group,
   pattern = 'GitConflictDetected',
   callback = function(args)
-    local bufnr = args.buf or vim.api.nvim_get_current_buf()
-    set_conflict_mappings(bufnr)
-  end,
-})
-vim.api.nvim_create_autocmd('User', {
-  group = conflict_group,
-  pattern = 'GitConflictResolved',
-  callback = function(args)
-    clear_conflict_mappings(args.buf or vim.api.nvim_get_current_buf())
+    local bufnr = args.buf > 0 and args.buf or vim.api.nvim_get_current_buf()
+    local conflict = require 'git-conflict'
+    -- `nowait`: gitsigns maps <leader>htb/<leader>htw on the same buffer, which
+    -- would otherwise make <leader>ht wait for 'timeoutlen'.
+    local map = function(mode, lhs, rhs, desc) vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, silent = true, nowait = true, desc = desc }) end
+
+    -- Do not use co/ct/cb/c0: those collide with existing maps.
+    map({ 'n', 'v' }, '<leader>ho', function() conflict.choose 'ours' end, 'Git conflict: ours')
+    map({ 'n', 'v' }, '<leader>ht', function() conflict.choose 'theirs' end, 'Git conflict: theirs')
+    map({ 'n', 'v' }, '<leader>h2', function() conflict.choose 'both' end, 'Git conflict: both')
+    map({ 'n', 'v' }, '<leader>h0', function() conflict.choose 'none' end, 'Git conflict: none')
+    map('n', ']x', function() conflict.find_next 'ours' end, 'Next conflict')
+    map('n', '[x', function() conflict.find_prev 'ours' end, 'Previous conflict')
   end,
 })
 
--- Debugging (nvim-dap).
+vim.api.nvim_create_autocmd('User', {
+  group = git_conflict_group,
+  pattern = 'GitConflictResolved',
+  callback = function(args)
+    local bufnr = args.buf > 0 and args.buf or vim.api.nvim_get_current_buf()
+    for _, lhs in ipairs(git_conflict_maps) do
+      pcall(vim.keymap.del, 'n', lhs, { buffer = bufnr })
+      pcall(vim.keymap.del, 'v', lhs, { buffer = bufnr })
+    end
+  end,
+})
+
+-- Debugging, including the Windows CoreCLR adapter used by easy-dotnet.
 add 'https://github.com/mfussenegger/nvim-dap'
 add 'https://github.com/rcarriga/nvim-dap-ui'
 add 'https://github.com/nvim-neotest/nvim-nio'
 add 'https://github.com/theHamsta/nvim-dap-virtual-text'
+local dap = require 'dap'
+local dapui = require 'dapui'
+if vim.fn.has 'win32' == 1 then vim.opt.shellslash = false end
 
-local dap = require('dap')
-local dapui = require('dapui')
-dapui.setup {}
-require('nvim-dap-virtual-text').setup {}
+-- Icons that work without a Nerd Font.
+local dap_icons = vim.g.have_nerd_font and { expanded = '▾', collapsed = '▸', current_frame = '*' }
+  or { expanded = '+', collapsed = '-', current_frame = '*' }
 
-dap.listeners.after.event_initialized['dapui_config'] = dapui.open
-dap.listeners.before.event_terminated['dapui_config'] = dapui.close
-dap.listeners.before.event_exited['dapui_config'] = dapui.close
+dapui.setup {
+  icons = dap_icons,
+  floating = { border = 'rounded' },
+  controls = {
+    enabled = true,
+    element = 'repl',
+    icons = {
+      pause = '⏸',
+      play = '▶',
+      step_into = '⏎',
+      step_over = '⏭',
+      step_out = '⏮',
+      step_back = 'b',
+      run_last = '▶▶',
+      terminate = '⏹',
+      disconnect = '⏏',
+    },
+  },
+  render = { max_type_length = 80, max_value_lines = 100 },
+  layouts = {
+    {
+      elements = {
+        { id = 'scopes', size = 0.35 },
+        { id = 'breakpoints', size = 0.20 },
+        { id = 'stacks', size = 0.25 },
+        { id = 'watches', size = 0.20 },
+      },
+      size = 40,
+      position = 'left',
+    },
+    {
+      elements = {
+        { id = 'repl', size = 0.5 },
+        { id = 'console', size = 0.5 },
+      },
+      size = 12,
+      position = 'bottom',
+    },
+  },
+}
 
--- Adapta la extensión del binario dinámicamente según el SO
-local netcoredbg_bin = vim.fn.has('win32') == 1 and 'netcoredbg.exe' or 'netcoredbg'
+require('nvim-dap-virtual-text').setup {
+  commented = true,
+  only_first_definition = true,
+  all_frames = false,
+}
+
+-- Deliberately NO `before.event_terminated` / `before.event_exited` close
+-- handlers: leaving dapui open after a run is what lets you read the exception,
+-- the scopes at the failure point, and the console output of the test that just
+-- failed. Close it yourself with <F7> (toggle) or <leader>dq (terminate+close).
+dap.listeners.after.event_initialized['dapui_config'] = function() dapui.open() end
+
 dap.adapters.coreclr = {
   type = 'executable',
-  command = netcoredbg_bin,
+  -- Prefer the PATH entry so a moved/reinstalled netcoredbg keeps working.
+  command = vim.fn.exepath 'netcoredbg' ~= '' and vim.fn.exepath 'netcoredbg' or 'netcoredbg.exe',
   args = { '--interpreter=vscode' },
-  -- En Windows el hijo debe quedar conectado; de lo contrario netcoredbg
-  -- queda huérfano y el DAP se cae al terminar la sesión.
-  options = { detached = vim.fn.has('win32') ~= 1 },
+  options = { detached = false },
 }
 dap.configurations.cs = {}
 
--- C# project and test workflow (easy-dotnet).
-add 'https://github.com/GustavEikaas/easy-dotnet.nvim'
-local dotnet = require('easy-dotnet')
-local capabilities = vim.lsp.protocol.make_client_capabilities()
-local has_blink, blink = pcall(require, 'blink.cmp')
+-- Breakpoint/stop signs. Nerd Font glyphs when available, ASCII otherwise.
+local dap_signs = vim.g.have_nerd_font
+    and {
+      Breakpoint = '',
+      BreakpointCondition = '',
+      BreakpointRejected = '',
+      LogPoint = '',
+      Stopped = '',
+    }
+  or {
+    Breakpoint = 'B',
+    BreakpointCondition = 'C',
+    BreakpointRejected = 'R',
+    LogPoint = 'L',
+    Stopped = '>',
+  }
 
-if has_blink and blink.get_lsp_capabilities then
-  capabilities = blink.get_lsp_capabilities(capabilities)
+vim.api.nvim_set_hl(0, 'DapBreak', { fg = '#e51400' })
+vim.api.nvim_set_hl(0, 'DapStop', { fg = '#ffcc00' })
+vim.api.nvim_set_hl(0, 'DapLog', { fg = '#4ec9b0' })
+
+for kind, text in pairs(dap_signs) do
+  local hl = (kind == 'Stopped') and 'DapStop' or ((kind == 'LogPoint') and 'DapLog' or 'DapBreak')
+  vim.fn.sign_define('Dap' .. kind, { text = text, texthl = hl, numhl = hl })
 end
 
+-- C# project and test workflow.
+add 'https://github.com/GustavEikaas/easy-dotnet.nvim'
+local dotnet = require 'easy-dotnet'
+local capabilities = vim.lsp.protocol.make_client_capabilities()
+local has_blink, blink = pcall(require, 'blink.cmp')
+if has_blink and blink.get_lsp_capabilities then capabilities = blink.get_lsp_capabilities(capabilities) end
 dotnet.setup {
   managed_terminal = { auto_hide = true, auto_hide_delay = 2000 },
   lsp = {
     enabled = true,
-    preload_roslyn = true,
+    -- Preloading starts Roslyn for the cached solution before any C# buffer is
+    -- opened. That is only meaningful when Neovim was started inside a real
+    -- .NET workspace; from a parent folder that merely contains repositories it
+    -- would boot a Roslyn for the wrong repo.
+    preload_roslyn = require('custom.roslyn-workspace').is_dotnet_cwd(),
     roslynator_enabled = true,
     easy_dotnet_analyzer_enabled = true,
-    config = { capabilities = capabilities },
+    set_fold_expr = false,
+    auto_refresh_codelens = false,
+    -- Our own watcher (lua/custom/roslyn-workspace.lua) also reacts to
+    -- `git pull`. Leaving easy-dotnet's watcher off avoids two clients racing to
+    -- restart the same workspace.
+    restart_roslyn_on_branch_change = false,
+    config = {
+      -- easy-dotnet hardcodes on_attach; gd/gr here never ran. LSP maps live on
+      -- kickstart LspAttach (gd/grd/grr/gri). Keep blink capabilities for Roslyn.
+      capabilities = capabilities,
+    },
   },
   debugger = { adapter_name = 'coreclr', console = 'integratedTerminal' },
+  -- MTP/NUnit: easy-dotnet RPC runner hangs; tests go through neotest-dotnet.
   test_runner = { auto_start_testrunner = false, viewmode = 'float', neotest_integration = false },
-  set_fold_expr = false,
-  auto_refresh_codelens = false,
-
   csproj_mappings = true,
   fsproj_mappings = true,
 }
 
--- Mapeos estandarizados para C#
-vim.keymap.set('n', '<leader>cr', '<cmd>Dotnet run profile Development<cr>', { desc = '[C]sharp [R]un' })
-vim.keymap.set('n', '<leader>cs', '<cmd>Dotnet select_project<cr>', { desc = '[C]sharp [S]elect Project' })
-vim.keymap.set('n', '<leader>cb', '<cmd>Dotnet build quickfix<cr>', { desc = '[C]sharp [B]uild' })
-vim.keymap.set('n', '<leader>cR', '<cmd>Dotnet restore<cr>', { desc = '[C]sharp [R]estore' })
-vim.keymap.set('n', '<leader>cC', '<cmd>Dotnet clean<cr>', { desc = '[C]sharp [C]lean' })
-vim.keymap.set('n', '<leader>cat', '<cmd>Dotnet test<cr>', { desc = '[C]sharp [T]est' })
-vim.keymap.set({ 'n', 'v', 't' }, '<leader>cT', '<cmd>Dotnet terminal toggle<CR>', { desc = '[C]sharp [T]erminal Toggle' })
+-- Must run after dotnet.setup: it overrides easy-dotnet's root_dir resolver and
+-- adds the git pull / branch switch watcher.
+require('custom.roslyn-workspace').setup()
 
--- Navigation and diagnostics.
-add 'https://github.com/folke/flash.nvim'
-add 'https://github.com/folke/trouble.nvim'
-require('custom.plugins.flash').setup()
-require('custom.plugins.trouble').setup()
-
--- Git integration (Fugitive) y búsqueda en archivos ignorados por git.
-add 'https://github.com/tpope/vim-fugitive'
-add 'https://github.com/junegunn/fzf.vim'
-add 'https://github.com/junegunn/fzf'
-vim.keymap.set('n', '<leader>hB', function() vim.cmd 'Git blame' end, { desc = 'git [B]lame file (Fugitive)' })
-
--- PR-style side-by-side diffs and history (diffview.nvim + <leader>g keymaps).
-require 'custom.plugins.diffview'
-
--- Testing Framework (Neotest).
-add 'https://github.com/nvim-neotest/neotest'
-add 'https://github.com/CitizenHarris/neotest-dotnet'
-require('custom.plugins.neotest').setup()
-
--- Tab management (tabby.nvim + keymaps).
-require 'custom.plugins.tabs'
+-- Official kickstart loads every top-level Lua file in this directory
+-- except this init.lua. Keep plugin files self-contained (vim.pack.add + setup).
+local plugins_dir = vim.fs.joinpath(vim.fn.stdpath 'config', 'lua', 'custom', 'plugins')
+for file_name, file_type in vim.fs.dir(plugins_dir, { follow = true }) do
+  if (file_type == 'file' or file_type == 'link') and file_name:match '%.lua$' and file_name ~= 'init.lua' then
+    require('custom.plugins.' .. file_name:gsub('%.lua$', ''))
+  end
+end

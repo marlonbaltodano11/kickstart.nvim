@@ -1,52 +1,79 @@
---[[
---
--- This file is not required for your own configuration,
--- but helps people determine if their system is setup correctly.
---
---]]
+--- `:checkhealth kickstart`: external tools this config expects.
 
-local check_version = function()
-  local verstr = tostring(vim.version())
-  if not vim.version.ge then
-    vim.health.error(string.format("Neovim out of date: '%s'. Upgrade to latest stable or nightly", verstr))
-    return
-  end
-
-  if vim.version.ge(vim.version(), '0.12') then
-    vim.health.ok(string.format("Neovim version is: '%s'", verstr))
+---@param exe string
+---@param purpose string
+---@param required boolean|nil
+local function check_executable(exe, purpose, required)
+  local path = vim.fn.exepath(exe)
+  if path ~= '' then
+    vim.health.ok(string.format('%s: %s', exe, path))
+  elseif required then
+    vim.health.error(string.format('%s not found (%s)', exe, purpose))
   else
-    vim.health.error(string.format("Neovim out of date: '%s'. Upgrade to latest stable or nightly", verstr))
+    vim.health.warn(string.format('%s not found (%s)', exe, purpose))
   end
 end
 
-local check_external_reqs = function()
-  -- Basic utils: `git`, `make`, `unzip`
-  for _, exe in ipairs { 'git', 'make', 'unzip', 'rg' } do
-    local is_executable = vim.fn.executable(exe) == 1
-    if is_executable then
-      vim.health.ok(string.format("Found executable: '%s'", exe))
-    else
-      vim.health.warn(string.format("Could not find executable: '%s'", exe))
-    end
+---@param name string
+---@param purpose string
+local function check_env(name, purpose)
+  if vim.env[name] and vim.env[name] ~= '' then
+    vim.health.ok(string.format('%s is set (%s)', name, purpose))
+  else
+    vim.health.warn(string.format('%s is not set (%s)', name, purpose))
   end
+end
 
-  return true
+local function check_version()
+  local verstr = tostring(vim.version())
+  if vim.version.ge(vim.version(), '0.12') then
+    vim.health.ok(string.format("Neovim version is: '%s'", verstr))
+  else
+    vim.health.error(string.format("Neovim '%s' is too old: vim.pack needs 0.12+", verstr))
+  end
 end
 
 return {
   check = function()
-    vim.health.start 'kickstart.nvim'
-
-    vim.health.info [[NOTE: Not every warning is a 'must-fix' in `:checkhealth`
-
-  Fix only warnings for plugins and languages you intend to use.
-    Mason will give warnings for languages that are not installed.
-    You do not need to install, unless you want to use those languages!]]
-
-    local uv = vim.uv or vim.loop
-    vim.health.info('System Information: ' .. vim.inspect(uv.os_uname()))
-
+    vim.health.start 'kickstart: core'
     check_version()
-    check_external_reqs()
+    check_executable('git', 'vim.pack, gitsigns, fugitive', true)
+    check_executable('rg', 'Telescope live grep', true)
+    check_executable('make', 'telescope-fzf-native build; without it the fzf sorter is skipped')
+
+    vim.health.start 'kickstart: .NET'
+    check_executable('dotnet', 'Roslyn (easy-dotnet), neotest-dotnet', true)
+    check_executable('netcoredbg', 'DAP for C# and test debugging')
+
+    vim.health.start 'kickstart: Lua'
+    check_executable('lua-language-server', 'lua_ls')
+    check_executable('stylua', 'Lua formatting (conform)')
+
+    vim.health.start 'kickstart: Python'
+    check_executable('basedpyright', 'Python LSP')
+    check_executable('ruff', 'Python linter/formatter/LSP')
+
+    vim.health.start 'kickstart: AI'
+    check_executable('opencode', 'CodeCompanion chat (ACP) and :CodeCompanionCLI')
+    check_env('DEEPSEEK_API_KEY', 'minuet ghost text and the DeepSeek adapter')
+    check_env('OPENROUTER_API_KEY', 'CodeCompanion inline and history titles')
+
+    vim.health.start 'kickstart: Markdown'
+    check_executable('markdownlint-cli2', 'lint + `<leader>f` fixes (Mason)')
+    check_executable('prettier', 'formatting for md/json/yaml/ts (Mason)')
+
+    if vim.fn.has 'win32' == 1 then
+      vim.health.start 'kickstart: Windows'
+      if vim.g.pwsh_path and vim.fn.executable(vim.g.pwsh_path) == 1 then
+        vim.health.ok('PowerShell: ' .. vim.g.pwsh_path .. ' (<leader>`)')
+      else
+        vim.health.warn('PowerShell not found at ' .. tostring(vim.g.pwsh_path) .. ' (<leader>`)')
+      end
+      if vim.g.git_bash_path and vim.fn.executable(vim.g.git_bash_path) == 1 then
+        vim.health.ok('Git Bash: ' .. vim.g.git_bash_path .. ' (:Bash)')
+      else
+        vim.health.warn('Git Bash not found at ' .. tostring(vim.g.git_bash_path) .. ' (:Bash)')
+      end
+    end
   end,
 }

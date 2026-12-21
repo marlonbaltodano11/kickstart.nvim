@@ -2,7 +2,7 @@
 -- Slash command (/architect) para diseño de arquitectura y planificación
 
 return {
-  ["Architect"] = {
+  ['Architect'] = {
     strategy = 'chat',
     description = 'Design architecture, plan implementation, or analyze system design',
     opts = {

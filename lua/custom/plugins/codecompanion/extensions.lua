@@ -22,9 +22,7 @@ return {
         model = 'deepseek/deepseek-v4-flash',
         refresh_every_n_prompts = 0,
         max_refreshes = 3,
-        format_title = function(original_title)
-          return original_title
-        end,
+        format_title = function(original_title) return original_title end,
       },
       continue_last_chat = false,
       delete_on_clearing_chat = false,

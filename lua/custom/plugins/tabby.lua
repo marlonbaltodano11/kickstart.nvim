@@ -11,12 +11,17 @@ vim.o.showtabline = 2
 -- Persist renamed tabs in :mksession files (tabby stores names in vim.g).
 vim.opt.sessionoptions:append 'globals'
 
+-- tab_only: the tabline is the tab *label*. Other presets also list window
+-- filenames, so a rename looks like it did nothing.
 require('tabby').setup {
   preset = 'tab_only',
   option = {
     nerdfont = vim.g.have_nerd_font,
   },
 }
+
+-- Ensure the tabline hook exists even if setup ran before VimEnter.
+require('tabby.tabline').init()
 
 local tab_name = require 'tabby.feature.tab_name'
 
@@ -80,8 +85,10 @@ map('<leader><tab><Tab>', '<cmd>tabnext<CR>', 'Next tab')
 map('<leader><tab><S-Tab>', '<cmd>tabprevious<CR>', 'Previous tab')
 map('<leader><tab>f', '<cmd>tabfirst<CR>', 'First tab')
 map('<leader><tab>L', '<cmd>tablast<CR>', 'Last tab')
-map('[t', '<cmd>tabprevious<CR>', 'Previous tab')
-map(']t', '<cmd>tabnext<CR>', 'Next tab')
+
+-- NOTE: no `]t` / `[t` here on purpose. Those are neotest's "next/previous
+-- failing test" in this config (see lua/custom/plugins/neotest.lua); mapping
+-- them to tab navigation silently broke test jumping depending on load order.
 
 -- Move.
 map('<leader><tab>,', function() move_tab 'left' end, 'Move tab left')
@@ -97,7 +104,3 @@ end
 -- Tabby extras.
 map('<leader><tab>j', tabby_command 'jump_to_tab', 'Jump to tab')
 map('<leader><tab>w', tabby_command 'pick_window', 'Pick window in tabs')
-
-require('which-key').add {
-  { '<leader><tab>', group = 'Tabs' },
-}

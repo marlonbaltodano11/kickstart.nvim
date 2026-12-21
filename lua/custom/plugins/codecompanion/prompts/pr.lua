@@ -1,8 +1,15 @@
--- Prompt: Generate Pull Request
--- Genera una descripción profesional de PR
+-- Prompt: Generate Pull Request description.
+
+--- Repos here target `master`, `main` or `develop`; origin/HEAD knows which.
+---@return string
+local function base_branch()
+  local out = vim.fn.systemlist { 'git', 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD' }
+  if vim.v.shell_error == 0 and out[1] and out[1] ~= '' then return vim.trim(out[1]) end
+  return 'origin/master'
+end
 
 return {
-  ["Generate Pull Request"] = {
+  ['Generate Pull Request'] = {
     strategy = 'chat',
     description = 'Generate a detailed description for a Pull Request',
     opts = {
@@ -24,7 +31,13 @@ Use a formal yet approachable tone. Do not include greetings or conversational f
       },
       {
         role = 'user',
-        content = '@{run_command} Generate a Pull Request description based the diff between the current branch and the master branch\n\n',
+        content = function()
+          return '@{run_command} Generate a Pull Request description based on the diff between the current branch and '
+            .. base_branch()
+            .. ' (`git diff '
+            .. base_branch()
+            .. '...HEAD`)\n\n'
+        end,
       },
     },
   },

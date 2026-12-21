@@ -1,6 +1,13 @@
 -- PR-style side-by-side diffs and file/branch history with diffview.nvim.
--- Integrates with Telescope for branch/commit selection and syncs Gitsigns base
--- so gutter symbols (+, ~, _) match the active diff comparison.
+-- Integrates with Telescope for branch/commit selection.
+--
+-- Gutter signs (+ ~ _) inside the panes come from custom/diffview-signs.lua.
+-- They are NOT taken from gitsigns: `gitsigns.change_base()` (what this file
+-- used to call to "sync the base") computes wrong hunks — with its default
+-- `linematch = 40` plus the phantom trailing empty line in `compare_text`, a
+-- pure 16-line append is reported as 22 changed lines, and in a plain buffer
+-- it repaints unrelated lines 1..22 as `~`. Signs are therefore derived from
+-- the two panes actually on screen, which is the real intent.
 
 vim.pack.add {
   'https://github.com/sindrets/diffview.nvim',
@@ -8,21 +15,6 @@ vim.pack.add {
 
 local diffview = require 'diffview'
 local diffview_lib = require 'diffview.lib'
-
----Syncs Gitsigns base revision globally so the gutter signs (+, ~, _) on real
----file buffers match the target branch/commit being compared in Diffview.
----@param base_rev string|nil
-local function set_gitsigns_base(base_rev)
-  local ok, gitsigns = pcall(require, 'gitsigns')
-  if not ok then return end
-  vim.schedule(function()
-    if base_rev and base_rev ~= '' then
-      pcall(gitsigns.change_base, base_rev, true)
-    else
-      pcall(gitsigns.reset_base, true)
-    end
-  end)
-end
 
 ---Resolves the merge-base commit between `target_ref` and `HEAD`.
 ---Falls back to `target_ref` if merge-base cannot be computed.
@@ -83,21 +75,35 @@ diffview.setup {
 
   hooks = {
     diff_buf_win_enter = function(_, winid, _)
-      -- Always keep the signcolumn visible next to line numbers for Gitsigns symbols
+      -- Always keep the signcolumn visible next to line numbers for the signs
+      -- painted by custom/diffview-signs.lua.
       vim.wo[winid].signcolumn = 'yes'
       vim.wo[winid].wrap = false
-    end,
-    view_closed = function()
-      -- Restore Gitsigns base back to index/HEAD when closing Diffview
-      set_gitsigns_base(nil)
+      -- Global config has list=true (trail=·, tab=»). In a diff that is noise.
+      vim.wo[winid].list = false
     end,
   },
 
   keymaps = {
     view = {
+      -- Diffview defaults would steal dap breakpoint and Dotnet keymaps.
+      { 'n', '<leader>b', false },
+      { 'n', '<leader>co', false },
+      { 'n', '<leader>ct', false },
+      { 'n', '<leader>cb', false },
+      { 'n', '<leader>ca', false },
+      { 'n', '<leader>cO', false },
+      { 'n', '<leader>cT', false },
+      { 'n', '<leader>cB', false },
+      { 'n', '<leader>cA', false },
       { 'n', 'q', '<cmd>DiffviewClose<CR>', { desc = 'Close Diffview' } },
     },
     file_panel = {
+      { 'n', '<leader>b', false },
+      { 'n', '<leader>cO', false },
+      { 'n', '<leader>cT', false },
+      { 'n', '<leader>cB', false },
+      { 'n', '<leader>cA', false },
       { 'n', 'q', '<cmd>DiffviewClose<CR>', { desc = 'Close Diffview' } },
     },
     file_history_panel = {
@@ -153,12 +159,10 @@ local function pick_commit(prompt_title, on_select)
 end
 
 ---Opens a PR-style diff of current branch + working tree changes against `target_branch`.
+---Uses the merge base and `--imply-local` so uncommitted work shows up in the
+---same comparison, which is what "review my PR" means.
 ---@param target_branch string
-local function open_pr_diff_against(target_branch)
-  local merge_base = get_merge_base(target_branch)
-  set_gitsigns_base(merge_base)
-  vim.cmd(('DiffviewOpen %s...HEAD --imply-local'):format(target_branch))
-end
+local function open_pr_diff_against(target_branch) vim.cmd(('DiffviewOpen %s...HEAD --imply-local'):format(target_branch)) end
 
 local map = function(mode, keys, rhs, desc) vim.keymap.set(mode, keys, rhs, { desc = desc, silent = true }) end
 
@@ -167,7 +171,6 @@ map('n', '<leader>gd', function()
   if diffview_lib.get_current_view() then
     vim.cmd 'DiffviewClose'
   else
-    set_gitsigns_base 'HEAD'
     vim.cmd 'DiffviewOpen'
   end
 end, '[G]it [D]iff working tree vs HEAD (Toggle)')
@@ -203,22 +206,23 @@ end, '[G]it diff [M]erge-base between two chosen branches')
 
 -- <leader>gc: 1-step commit comparison (current work vs chosen commit)
 map('n', '<leader>gc', function()
-  pick_commit('Diffview: Selecciona COMMIT contra tu trabajo actual', function(commit)
-    set_gitsigns_base(commit)
-    vim.cmd('DiffviewOpen ' .. commit)
-  end)
+  pick_commit('Diffview: Selecciona COMMIT contra tu trabajo actual', function(commit) vim.cmd('DiffviewOpen ' .. commit) end)
 end, '[G]it diff working tree vs [C]ommit')
 
 -- <leader>gC: 2-step commit comparison (choose base commit, then target commit)
 map('n', '<leader>gC', function()
   pick_commit('1/2 Diffview: Selecciona COMMIT BASE (inicial)', function(base_commit)
     local short_base = base_commit:sub(1, 7)
-    pick_commit(
-      ('2/2 Diffview: Selecciona COMMIT DESTINO (contra %s)'):format(short_base),
-      function(target_commit) vim.cmd(('DiffviewOpen %s..%s'):format(base_commit, target_commit)) end
-    )
+    pick_commit(('2/2 Diffview: Selecciona COMMIT DESTINO (contra %s)'):format(short_base), function(target_commit)
+      -- `base^..target` includes the base commit's own changes, which is what
+      -- "review the commits from A to B" means. A root commit has no parent,
+      -- so fall back to `base..target` there.
+      local parent = vim.trim(vim.fn.system { 'git', 'rev-parse', '--verify', '--quiet', base_commit .. '^' })
+      local range = (vim.v.shell_error == 0 and parent ~= '') and (parent .. '..' .. target_commit) or (base_commit .. '..' .. target_commit)
+      vim.cmd('DiffviewOpen ' .. range)
+    end)
   end)
-end, '[G]it diff between two [C]ommits')
+end, '[G]it diff between two [C]ommits (base included)')
 
 -- <leader>gf: File history (normal mode = full file, visual mode = selected lines `-L`)
 map('n', '<leader>gf', '<cmd>DiffviewFileHistory %<CR>', '[G]it [F]ile history (current file)')
@@ -233,6 +237,29 @@ map('n', '<leader>ge', '<cmd>DiffviewToggleFiles<CR>', '[G]it Diffview toggle fi
 -- <leader>gq: Close Diffview
 map('n', '<leader>gq', '<cmd>DiffviewClose<CR>', '[G]it Diffview [Q]uit')
 
-require('which-key').add {
-  { '<leader>g', group = '[G]it Diffview', mode = { 'n', 'v' } },
-}
+-- Gutter signs (+ ~ _ ‾) computed from the two panes on screen.
+local dvsigns = require 'custom.diffview-signs'
+
+local dvsigns_group = vim.api.nvim_create_augroup('custom-diffview-signs', { clear = true })
+
+-- Fires each time a file is shown in the panes.
+vim.api.nvim_create_autocmd('User', {
+  group = dvsigns_group,
+  pattern = 'DiffviewDiffBufWinEnter',
+  callback = function() vim.schedule(dvsigns.refresh) end,
+})
+
+-- Repaint after the layout is rebuilt (layout cycle, refresh, resize).
+vim.api.nvim_create_autocmd('User', {
+  group = dvsigns_group,
+  pattern = { 'DiffviewViewPostLayout', 'DiffviewViewEnter' },
+  callback = function() vim.schedule(dvsigns.refresh) end,
+})
+
+-- Buffers persist after the view is gone; drop the marks so they cannot leak
+-- into the normal editing of those files.
+vim.api.nvim_create_autocmd('User', {
+  group = dvsigns_group,
+  pattern = 'DiffviewViewClosed',
+  callback = dvsigns.clear_all,
+})

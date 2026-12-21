@@ -1,0 +1,3 @@
+# .stylua.toml enforces Unix line endings; keep the working tree in LF on
+# Windows too (core.autocrlf would otherwise check files out as CRLF).
+* text=auto eol=lf

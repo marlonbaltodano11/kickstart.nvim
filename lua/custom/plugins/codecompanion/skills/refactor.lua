@@ -2,7 +2,7 @@
 -- Slash command (/refactor) para refactorizar código seleccionado
 
 return {
-  ["Refactor Code"] = {
+  ['Refactor Code'] = {
     strategy = 'chat',
     description = 'Suggest and apply refactoring improvements to the selected code',
     opts = {

@@ -1,30 +1,32 @@
--- Neotest debug strategy for .NET (MTP).
---
--- A strategy must return a `neotest.Process` with the fields below.
--- `dap.run()` returns a DAP *session*, not a Process, so returning it directly
--- makes Neovim crash while dispatching a debug request. Instead we delegate to
--- Neotest's built-in DAP strategy, which wraps the session in a Process.
+--- DAP strategy for neotest-dotnet runs.
+---
+--- Responsibilities:
+---   1. Build the test project and resolve its DLL *asynchronously* (the previous
+---      implementation shelled out synchronously from `build_spec`, freezing the
+---      UI, and skipped the build entirely when a stale DLL already existed).
+---   2. Launch through nvim-dap so breakpoints bind. Attaching to a
+---      `dotnet test --debug` host is not reliable here.
+---
+--- Note on paths: netcoredbg matches breakpoint source paths against the paths
+--- embedded in the PDB. On Windows, `%TEMP%`, a shortcut or an 8.3 working
+--- directory yields `C:\Users\MJBALT~1\...` while the PDB stores the long form,
+--- and every breakpoint silently stays "pending". `custom.neotest-dotnet-mtp`
+--- canonicalizes both the DLL and the cwd with `uv.fs_realpath` to prevent that.
+local dap_strategy = require 'neotest.client.strategies.dap'
+local logger = require 'neotest.logging'
 
----@param result number|nil
+--- Neotest crashes if a strategy returns nil (`instance` indexed blindly).
+---@param message string
 ---@return neotest.Process
-local function completed_process(result)
+local function failed_process(message)
   local output = vim.fn.tempname()
-  local f = io.open(output, 'w')
-  if f then
-    f:write('DAP strategy is not available\n')
-    f:close()
-  end
+  vim.fn.writefile(vim.split(message, '\n', { plain = true }), output)
   return {
     is_complete = function() return true end,
-    result = function() return result or 1 end,
+    result = function() return 1 end,
     output = function() return output end,
     output_stream = function()
-      local sent = false
-      return function()
-        if sent then return nil end
-        sent = true
-        return 'DAP strategy is not available\n'
-      end
+      return function() return nil end
     end,
     attach = function() end,
     stop = function() end,
@@ -35,42 +37,38 @@ end
 ---@param context neotest.StrategyContext
 ---@return neotest.Process
 return function(spec, context)
-  local ok, dap_strategy = pcall(require, 'neotest.client.strategies.dap')
-  if not ok or not dap_strategy then
-    return completed_process(1)
+  local mtp = require 'custom.neotest-dotnet-mtp'
+
+  -- Runs `dotnet build` + msbuild TargetPath without blocking the UI.
+  local ok, debug_config, err = pcall(mtp.prepare_mtp_debug_config_async, spec)
+  if not ok then
+    debug_config, err = nil, tostring(debug_config)
   end
 
-  local cwd = vim.uv.cwd() or vim.fn.getcwd()
-  local dap_config = spec.dap or {}
-
-  -- 1. Construir la configuración de lanzamiento del cliente DAP
-  local strategy_config = {
-    type = dap_config.adapter_name or 'coreclr',
-    request = 'launch',
-    name = 'Neotest .NET test (MTP)',
-    program = dap_config.program or function()
-      return vim.fn.input('Test assembly: ', cwd .. '/', 'file')
-    end,
-    cwd = dap_config.cwd or cwd,
-    console = dap_config.console or 'integratedTerminal',
-  }
-
-  -- 2. Asignar los argumentos correctamente como la propiedad `args`
-  if type(dap_config.args) == 'table' and not vim.tbl_isempty(dap_config.args) then
-    strategy_config.args = dap_config.args
+  if not debug_config then
+    local message = err or 'neotest-dotnet-mtp: could not prepare the debug configuration.'
+    logger.error(message)
+    vim.notify(message, vim.log.levels.ERROR)
+    return failed_process(message)
   end
 
-  -- 3. Asignar variables de entorno si vienen definidas en el DAP config
-  if type(dap_config.env) == 'table' and not vim.tbl_isempty(dap_config.env) then
-    strategy_config.env = dap_config.env
-  end
+  -- neotest's dap strategy runs
+  --   dap.run(vim.tbl_extend('keep', spec.strategy, { env = spec.env, cwd = spec.cwd }))
+  -- and `keep` REPLACES, it does not merge: a caller-supplied `spec.env` (from
+  -- `neotest.run.run { env = ... }`) would drop the launch env we need
+  -- (TESTINGPLATFORM_WAIT_ATTACH_DEBUGGER, DOTNET_ENVIRONMENT). Merge it into
+  -- the launch config and clear it so the strategy cannot overwrite it again.
+  if type(spec.env) == 'table' and next(spec.env) ~= nil then debug_config.env = vim.tbl_extend('force', debug_config.env or {}, spec.env) end
+  spec.env = nil
 
-  spec.strategy = strategy_config
+  spec.strategy = debug_config
 
-  -- 4. Delegar en la estrategia DAP nativa de Neotest
   local process = dap_strategy(spec, context)
   if not process then
-    return completed_process(1)
+    local message = 'neotest-dotnet-mtp: nvim-dap did not start (adapter or strategy missing)'
+    logger.error(message)
+    vim.notify(message, vim.log.levels.ERROR)
+    return failed_process(message)
   end
 
   return process

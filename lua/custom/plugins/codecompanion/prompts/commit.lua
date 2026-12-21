@@ -2,7 +2,7 @@
 -- Basado en el diff de git, genera un commit semántico
 
 return {
-  ["Generate Commit"] = {
+  ['Generate Commit'] = {
     strategy = 'chat',
     description = 'Generate a semantic commit command based on a git diff',
     opts = {

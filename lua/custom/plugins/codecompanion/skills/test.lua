@@ -2,7 +2,7 @@
 -- Slash command (/test) para generar tests unitarios/de integración
 
 return {
-  ["Generate Tests"] = {
+  ['Generate Tests'] = {
     strategy = 'chat',
     description = 'Generate unit tests for the selected code',
     opts = {

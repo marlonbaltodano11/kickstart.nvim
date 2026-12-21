@@ -1,0 +1,22 @@
+// Fallback markdownlint config for files whose project has no markdownlint
+// config of its own (see lua/kickstart/plugins/lint.lua). Only rules that flag
+// normal prose/notes/AI output are relaxed; structural rules stay on.
+{
+  "config": {
+    "default": true,
+    // Prose is soft-wrapped; hard line limits only add noise.
+    "MD013": false,
+    // Inline HTML (<details>, <br>, badges) is legitimate in READMEs.
+    "MD033": false,
+    // Notes and snippets do not always start with an H1.
+    "MD041": false,
+    // "Bold as heading" is common in generated docs and PR bodies.
+    "MD036": false,
+    // Bare URLs are fine in notes; links still render.
+    "MD034": false,
+    // Table pipe alignment is cosmetic and breaks on every edit.
+    "MD060": false,
+    // Repeated headings are normal across sections (e.g. "Example").
+    "MD024": { "siblings_only": true }
+  }
+}
